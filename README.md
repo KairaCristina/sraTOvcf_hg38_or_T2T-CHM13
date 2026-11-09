@@ -68,9 +68,9 @@ wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Ho
 ```
 
 ### download the human genome you will use; for T2T-CHM13v2.0, download:
-# T2T-CHM13v2.0 analysis set for short reads: chrY PARs hard-masked, chrM replaced by rCRS
+### T2T-CHM13v2.0 analysis set for short reads: chrY PARs hard-masked, chrM replaced by rCRS
 wget https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/chm13v2.0_maskedY_rCRS.fa.gz
-# README with md5 checksums of the analysis set files
+### README with md5 checksums of the analysis set files
 ```
 wget https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/README.txt
 ```
