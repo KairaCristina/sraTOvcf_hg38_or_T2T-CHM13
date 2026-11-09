@@ -1,4 +1,4 @@
-# sraTOvcf_hg38
+# sraTOvcf_hg38_or_T2T-CHM13
 Step-by-step code for converting SRA files to FASTQ format, followed by trimming, alignment, and variant calling—including quality checks, sorting, and GATK-based processing. This workflow utilizes the best tools available for human genome alignment and variant calling.
 
 This pipeline utilizes certain scripts to operate on the HPC system at coaraci.ifi.unicamp—such as those for using `tmux` and allocating compute resources—but the remainder of the pipeline can be run on any Linux terminal, provided that Miniconda and the necessary tools are installed.
