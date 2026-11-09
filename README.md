@@ -54,6 +54,43 @@ conda activate bioinfo2
 ```
 ### download the human genome you will use; for hg38, download:
 ```
+# Illumina iGenomes UCSC hg38 (contains Sequence/WholeGenomeFasta/genome.fa)
+wget http://igenomes.illumina.com.s3-website-us-east-1.amazonaws.com/Homo_sapiens/UCSC/hg38/Homo_sapiens_UCSC_hg38.tar.gz
 ```
+### GATK hg38 known sites (SNPs, indels, dbSNP) + tabix indexes: used by BaseRecalibrator (BQSR) to mask real variants when recalibrating base qualities
+```
+wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/1000G_phase1.snps.high_confidence.hg38.vcf.gz
+wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/1000G_phase1.snps.high_confidence.hg38.vcf.gz.tbi
+wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz
+wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz.tbi
+wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Homo_sapiens_assembly38.dbsnp138.vcf.gz
+wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Homo_sapiens_assembly38.dbsnp138.vcf.gz.tbi
+```
+
+### download the human genome you will use; for T2T-CHM13v2.0, download:
+# T2T-CHM13v2.0 analysis set for short reads: chrY PARs hard-masked, chrM replaced by rCRS
+wget https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/chm13v2.0_maskedY_rCRS.fa.gz
+# README with md5 checksums of the analysis set files
+```
+wget https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/README.txt
+```
+### build the reference indexes (not included in the download)
+```
+gunzip -k chm13v2.0_maskedY_rCRS.fa.gz
+samtools faidx chm13v2.0_maskedY_rCRS.fa
+gatk CreateSequenceDictionary -R chm13v2.0_maskedY_rCRS.fa -O chm13v2.0_maskedY_rCRS.dict
+bwa-mem2 index chm13v2.0_maskedY_rCRS.fa   # needs ~100 GB RAM: run as a cluster job
+```
+### T2T known sites: dbSNP 155 lifted over from GRCh38 by the T2T consortium (SNPs and indels): used by BaseRecalibrator (BQSR) to mask real variants when recalibrating base qualities
+```
+wget https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/annotation/liftover/chm13v2.0_dbSNPv155.vcf.gz
+# create the index (not provided with the download)
+gatk IndexFeatureFile -I chm13v2.0_dbSNPv155.vcf.gz
+```
+### optional: GRCh38 -> T2T chain, to lift over hg38 files (e.g. Mills and 1000G known sites) to T2T coordinates
+```
+wget https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/chain/v1_nflo/grch38-chm13v2.chain
+```
+
 
 
