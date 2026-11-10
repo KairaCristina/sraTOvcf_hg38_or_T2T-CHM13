@@ -109,5 +109,14 @@ pigz -p "${SLURM_CPUS_PER_TASK:-4}" SRR999581_*.fastq
 ```
 fastqc -t 2 SRR999581_1.fastq.gz SRR999581_2.fastq.gz
 ```
+# Generalizable minimal trimming: adapters, low-quality 3' tail (Q20) and very short reads
+```
+fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
+  -o "${S}_trim_1.fastq.gz" -O "${S}_trim_2.fastq.gz" \
+  --detect_adapter_for_pe \
+  --cut_tail --cut_tail_window_size 4 --cut_tail_mean_quality 20 \
+  --length_required 36 -q 15 -u 40 \
+  -j "${S}.fastp.json" -h "${S}.fastp.html" --thread 16
+```
 
 
