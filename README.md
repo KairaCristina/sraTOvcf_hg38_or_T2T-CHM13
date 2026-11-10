@@ -7,6 +7,10 @@ This pipeline utilizes certain scripts to operate on the HPC system at coaraci.i
 ```
 tmux new -s jobs
 ```
+### Opens an interactive shell on node r1n52 of the serial partition with 1 CPU, 110 GB of RAM and a 12-hour time limit in coaraci.ifi.unicamp HPC
+```
+srun -p serial -w r1n52 -c 1 --mem=110G -t 12:00:00 --pty bash
+```
 
 ### This code configures your terminal session environment (in Bash) so that you can use the Conda (Miniconda) package and virtual environment manager on a high-performance computing (HPC) cluster such as those that employ a module system.
 ```
