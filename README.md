@@ -219,6 +219,8 @@ gatk --java-options "-Xmx48g" HaplotypeCaller \
 gatk --java-options "-Xmx48g" GenotypeGVCFs \
   -R "$REF" \
   -V ${S}.g.vcf.gz \
+ # -D chm13v2.0_dbSNPv155.vcf.gz \ # -D fills the ID column of the VCF with the rsID for each known variant. This provides in Layer 1 (hs1) what avsnp151 would only provide after the liftover to hg38.
+ # -D Homo_sapiens_assembly38.dbsnp138.vcf.gz \ # or this file to hg38
   -O ${S}.vcf.gz
 ```
 # Run the pipeline for more samples, then combine their GVCFs into a single multi-sample .g.vcf.gz file
