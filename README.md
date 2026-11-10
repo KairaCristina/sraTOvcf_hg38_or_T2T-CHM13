@@ -152,13 +152,15 @@ fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
 ```
 fastqc -t 2 ${S}_trim_1.fastq.gz ${S}_trim_2.fastq.gz
 ```
-### Aligns the trimmed paired-end reads with bwa-mem2 (adding a read group), sorts the output by coordinate with samtools, then indexes the sorted BAM and prints mapping statistics. Uses the `REF` set above; its bwa-mem2 index files must be in the same folder. No intermediate SAM file is written.
+### Aligns the trimmed paired-end reads with bwa-mem2 (adding a read group), sorts the output by coordinate with samtools.
 ```
 bwa-mem2 mem -t "$THREADS" \
   -R "@RG\tID:${S}\tSM:${S}\tPL:ILLUMINA\tLB:${S}" \
   "$REF" "${S}_trim_1.fastq.gz" "${S}_trim_2.fastq.gz" \
   | samtools sort -@ 4 -m 2G -T "${S}.sorttmp" -o "${S}.sorted.bam" -
-
+```
+### ...then indexes the sorted BAM and prints mapping statistics. Uses the `REF` set above; its bwa-mem2 index files must be in the same folder. No intermediate SAM file is written.
+```  
 samtools index "${S}.sorted.bam"
 samtools flagstat "${S}.sorted.bam"
 ```
