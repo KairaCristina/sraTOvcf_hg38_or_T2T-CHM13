@@ -156,59 +156,60 @@ samtools index SRR999581.dedup.bam
 ```
 rm SRR999581.sorted.bam SRR999581.sorted.bam.bai
 ```
-###
+### Marks PCR and optical duplicate reads (same start positions), so they are not counted as independent evidence in variant calling, and writes duplication metrics.
+```
+gatk --java-options "-Xmx48g" MarkDuplicates \
+  -I ${S}.sorted.bam \
+  -O ${S}.dedup.bam \
+  -M ${S}.dedup.metrics.txt
+```
+### Indexes the deduplicated BAM so GATK can access any region quickly.
+```
+samtools index ${S}.dedup.bam
+```
+### Optional: removes the sorted BAM and its index, no longer used after MarkDuplicates.
+```
+rm ${S}.sorted.bam ${S}.sorted.bam.bai
+```
+### Builds the base quality recalibration model (BQSR): measures systematic sequencing errors outside known variant sites, using the known sites set above.
 ```
 gatk --java-options "-Xmx48g" BaseRecalibrator \
-  -R genome.fa \
-  -I SRR1427279.dedup.bam \
-  --known-sites gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz \
-  --known-sites gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz \
-  --known-sites gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz \
-  -O SRR1427279.recal.table
+  -R "$REF" \
+  -I ${S}.dedup.bam \
+  $KNOWN_SITES \
+  -O ${S}.recal.table
 ```
-###
+### Applies the recalibration model, writing a BAM with corrected base quality scores.
 ```
 gatk --java-options "-Xmx48g" ApplyBQSR \
-  -R genome.fa \
-  -I SRR1427279.dedup.bam \
-  --bqsr-recal-file SRR1427279.recal.table \
-  -O SRR1427279.bqsr.bam
+  -R "$REF" \
+  -I ${S}.dedup.bam \
+  --bqsr-recal-file ${S}.recal.table \
+  -O ${S}.bqsr.bam
 ```
-###
+### Calls variants for this sample in GVCF mode: records variant sites and reference-confidence blocks, so that samples can later be genotyped together.
 ```
 gatk --java-options "-Xmx48g" HaplotypeCaller \
-  -R genome.fa \
-  -I SRR1427279.bqsr.bam \
-  -O SRR1427279.g.vcf.gz \
+  -R "$REF" \
+  -I ${S}.bqsr.bam \
+  -O ${S}.g.vcf.gz \
   -ERC GVCF \
-  --native-pair-hmm-threads 16
+  --native-pair-hmm-threads "$THREADS"
 ```
-###
+### Optional: genotypes the single-sample GVCF into a regular per-sample VCF (variant sites only).
 ```
 gatk --java-options "-Xmx48g" GenotypeGVCFs \
-  -R genome.fa \
-  -V SRR1427279.g.vcf.gz \
-  -O SRR1427279.vcf.gz
+  -R "$REF" \
+  -V ${S}.g.vcf.gz \
+  -O ${S}.vcf.gz
 ```
-# Rode o pipeline com mais samples e depois pode junta-los em um unico arquivo .g..vcf
-###
+# Run the pipeline for more samples, then combine their GVCFs into a single multi-sample .g.vcf.gz file
+### Combines the per-sample GVCFs into one multi-sample GVCF (all made with the same reference), ready for joint genotyping with GenotypeGVCFs.
 ```
 gatk --java-options "-Xmx48g" CombineGVCFs \
-  -R genome.fa \
-  -V SRR1427279.g.vcf.gz \
-  -V SRR1451498.g.vcf.gz \
-  -V SRR1438802.g.vcf.gz \
-  -O AD_WXS_YES_3amostras.g.vcf.gz
+  -R "$REF" \
+  -V SRR999581.g.vcf.gz \
+  -V SRR999555.g.vcf.gz \
+  -V SRR999568.g.vcf.gz \
+  -O AD_WGS_YES_3samples.g.vcf.gz
 ```
-###
-```
-```
-###
-```
-```
-###
-```
-```
-
-
-
