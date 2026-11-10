@@ -86,7 +86,6 @@ gunzip -k chm13v2.0_maskedY_rCRS.fa.gz
 samtools faidx chm13v2.0_maskedY_rCRS.fa
 gatk CreateSequenceDictionary -R chm13v2.0_maskedY_rCRS.fa -O chm13v2.0_maskedY_rCRS.dict
 bwa-mem2 index chm13v2.0_maskedY_rCRS.fa   # needs ~100 GB RAM: run as a cluster job
-gatk IndexFeatureFile -I chm13v2.0_dbSNPv155.vcf.gz
 ```
 ### T2T known sites: dbSNP 155 lifted over from GRCh38 by the T2T consortium (SNPs and indels): used by BaseRecalibrator (BQSR) to mask real variants when recalibrating base qualities
 ```
