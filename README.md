@@ -105,5 +105,9 @@ fasterq-dump --split-3 --threads "${SLURM_CPUS_PER_TASK:-1}" --progress --temp .
 ```
 pigz -p "${SLURM_CPUS_PER_TASK:-4}" SRR999581_*.fastq
 ```
+### Runs FastQC with 2 threads to generate quality-control reports for the paired-end reads.
+```
+fastqc -t 2 SRR999581_1.fastq.gz SRR999581_2.fastq.gz
+```
 
 
