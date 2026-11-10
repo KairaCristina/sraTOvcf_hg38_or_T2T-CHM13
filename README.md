@@ -7,12 +7,12 @@ This pipeline utilizes certain scripts to operate on the HPC system at coaraci.i
 ```
 tmux new -s jobs
 ```
-### Opens an interactive shell on node r1n52 of the serial partition with 1 CPU, 110 GB of RAM and a 12-hour time limit in coaraci.ifi.unicamp HPC
+### Opens an interactive shell on node r1n52 of the serial partition with 1 CPU, 110 GB of RAM and a 12-hour time limit in coaraci.ifi.unicamp HPC. Request more CPUs (e.g. `-p par48-x -c 16 --mem=64G`) for the alignment and variant-calling steps.
 ```
 srun -p serial -w r1n52 -c 1 --mem=110G -t 12:00:00 --pty bash
 ```
 
-### This code configures your terminal session environment (in Bash) so that you can use the Conda (Miniconda) package and virtual environment manager on a high-performance computing (HPC) cluster such as those that employ a module system.
+### This code configures your terminal session environment (in Bash) so that you can use the Conda (Miniconda) package and virtual environment manager on a high-performance computing (HPC) cluster such as those that employ a module system. Run it again in every new shell, including inside `srun` sessions and `sbatch` jobs.
 ```
 module load miniconda3/24.7.1-gcc-12.2.0-ejsbpa4
 eval "$(conda shell.bash hook)"
@@ -46,7 +46,7 @@ EOF
 ### These commands globally configure how Conda searches for and downloads packages on your system, by adjusting repository channels and the priority order for searches.
 
 ```
-conda config --add channels bioconda      
+conda config --add channels bioconda
 conda config --add channels conda-forge
 ```
 
@@ -76,59 +76,84 @@ wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Ho
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/chm13v2.0_maskedY_rCRS.fa.gz
 ```
-### README: the analysis set files
+### README of the analysis set files, with their md5 checksums
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/README.txt
+```
+### Verifies the FASTA download against the md5 listed in the README
+```
+expected=$(grep 'chm13v2.0_maskedY_rCRS.fa.gz' README.txt | grep -oE '[0-9a-f]{32}' | head -n 1)
+observed=$(md5sum chm13v2.0_maskedY_rCRS.fa.gz | cut -d' ' -f1)
+[ -n "$expected" ] && [ "$expected" = "$observed" ] && echo "md5 OK" || echo "md5 MISMATCH or not found in README"
 ```
 ### Build the reference indexes (not included in the download)
 ```
 gunzip -k chm13v2.0_maskedY_rCRS.fa.gz
 samtools faidx chm13v2.0_maskedY_rCRS.fa
 gatk CreateSequenceDictionary -R chm13v2.0_maskedY_rCRS.fa -O chm13v2.0_maskedY_rCRS.dict
-bwa-mem2 index chm13v2.0_maskedY_rCRS.fa   # needs ~100 GB RAM: run as a cluster job
+bwa-mem2 index chm13v2.0_maskedY_rCRS.fa   # needs ~100 GB RAM: run on a compute node, not on the login node
 ```
 ### T2T known sites: dbSNP 155 lifted over from GRCh38 by the T2T consortium (SNPs and indels): used by BaseRecalibrator (BQSR) to mask real variants when recalibrating base qualities
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/annotation/liftover/chm13v2.0_dbSNPv155.vcf.gz
-# create the index (not provided with the download)
+# create the index (not provided with the download); ~40 min on 1 CPU
 gatk IndexFeatureFile -I chm13v2.0_dbSNPv155.vcf.gz
 ```
-### optional (not needed by the pipeline): GRCh38 -> T2T chain, to lift over hg38 files (e.g. Mills and 1000G known sites, or results for hg38-only databases) to T2T coordinates
+### Optional (not needed by the pipeline): GRCh38 -> T2T chain, to lift over hg38 files (e.g. Mills and 1000G known sites, or results for hg38-only databases) to T2T coordinates
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/chain/v1_nflo/grch38-chm13v2.chain
 ```
-### Converts the local SRA file into paired FASTQ files (_1.fastq and _2.fastq, with unpaired reads in a separate file), using as many threads as CPUs allocated by Slurm (default 1), showing progress and writing temporary files to the current directory.
+### Sets the sample, threads, reference genome and known sites used by all the steps below. Choose T2T-CHM13v2.0 or hg38 (commented lines); REF and KNOWN_SITES must come from the same genome build. Run this block again in every new shell (new tmux window, srun session or sbatch job).
+### Note: since `S` is defined here (`S=SRR999581`), the sample ID is replaced by `${S}` in all the following commands. To process another sample, change only this line.
 ```
-fasterq-dump --split-3 --threads "${SLURM_CPUS_PER_TASK:-1}" --progress --temp . ./SRR999581/SRR999581.sra
+S=SRR999581
+THREADS="${SLURM_CPUS_PER_TASK:-16}"
+
+# T2T-CHM13v2.0
+REF=$HOME/t2t/chm13v2.0_maskedY_rCRS.fa
+KNOWN_SITES="--known-sites $HOME/t2t/chm13v2.0_dbSNPv155.vcf.gz"
+
+# hg38 (GRCh38 no-alt analysis set)
+# REF=$HOME/hg38/genome.fa
+# KNOWN_SITES="--known-sites $HOME/hg38/gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz --known-sites $HOME/hg38/gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz --known-sites $HOME/hg38/gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz"
+
+# Check that the variables are set
+echo "S=$S | THREADS=$THREADS | REF=$REF"
+echo "$KNOWN_SITES"
 ```
-### It compresses every FASTQ file matching SRR999581_*.fastq into .fastq.gz with pigz, a parallel version of gzip.
+### Converts the local SRA file into paired FASTQ files (_1.fastq and _2.fastq, with unpaired reads in a separate file), using as many threads as CPUs allocated by Slurm (default 1), showing progress and writing temporary files to the current directory. For WGS this can take many hours on 1 CPU: request more CPUs and enough time.
 ```
-pigz -p "${SLURM_CPUS_PER_TASK:-4}" SRR999581_*.fastq
+fasterq-dump --split-3 --threads "${SLURM_CPUS_PER_TASK:-1}" --progress --temp . ./${S}/${S}.sra
+```
+### Checks that the FASTQ files are complete: the number of reads in each file must equal the number of spots in the SRA file.
+```
+sra-stat --quick --xml ./${S}/${S}.sra | grep -oP 'spot_count="\K[0-9]+' | head -n 1
+echo $(( $(wc -l < ${S}_1.fastq) / 4 ))
+echo $(( $(wc -l < ${S}_2.fastq) / 4 ))
+```
+### Compresses every FASTQ file matching SRR999581_*.fastq into .fastq.gz with pigz, a parallel version of gzip.
+```
+pigz -p "${SLURM_CPUS_PER_TASK:-4}" ${S}_*.fastq
 ```
 ### Runs FastQC with 2 threads to generate quality-control reports for the paired-end reads.
 ```
-fastqc -t 2 SRR999581_1.fastq.gz SRR999581_2.fastq.gz
+fastqc -t 2 ${S}_1.fastq.gz ${S}_2.fastq.gz
 ```
 ### Generalizable minimal trimming: adapters, low-quality 3' tail (Q20) and very short reads
 ```
-fastp -i SRR999581_1.fastq.gz" -I SRR999581_2.fastq.gz" \
-  -o SRR999581_trim_1.fastq.gz" -O SRR999581_trim_2.fastq.gz" \
+fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
+  -o "${S}_trim_1.fastq.gz" -O "${S}_trim_2.fastq.gz" \
   --detect_adapter_for_pe \
   --cut_tail --cut_tail_window_size 4 --cut_tail_mean_quality 20 \
   --length_required 36 -q 15 -u 40 \
-  -j SRR999581.fastp.json" -h SRR999581.fastp.html" --thread 16
+  -j "${S}.fastp.json" -h "${S}.fastp.html" --thread "$THREADS"
 ```
-### Visualize the read quality again to check if it improved after trimming.
+### Visualizes the read quality again to check if it improved after trimming.
 ```
-fastqc -t 2 SRR999581_trim_1.fastq.gz SRR999581_trim_2.fastq.gz
+fastqc -t 2 ${S}_trim_1.fastq.gz ${S}_trim_2.fastq.gz
 ```
-### Aligns the trimmed paired-end reads with bwa-mem2 (adding a read group), sorts the output by coordinate with samtools, then indexes the sorted BAM and prints mapping statistics. Set `REF` to the reference genome you want to use, e.g. T2T-CHM13v2.0 (`chm13v2.0_maskedY_rCRS.fa`) or hg38 (`genome.fa`); its bwa-mem2 index files must be in the same folder.
+### Aligns the trimmed paired-end reads with bwa-mem2 (adding a read group), sorts the output by coordinate with samtools, then indexes the sorted BAM and prints mapping statistics. Uses the `REF` set above; its bwa-mem2 index files must be in the same folder. No intermediate SAM file is written.
 ```
-S=SRR999581
-REF= chm13v2.0_maskedY_rCRS.fa # or ~/Homo_sapiens/UCSC/hg38/Sequence/WholeGenomeFasta
-/genome.fa
-THREADS="${SLURM_CPUS_PER_TASK:-16}"
-
 bwa-mem2 mem -t "$THREADS" \
   -R "@RG\tID:${S}\tSM:${S}\tPL:ILLUMINA\tLB:${S}" \
   "$REF" "${S}_trim_1.fastq.gz" "${S}_trim_2.fastq.gz" \
@@ -136,26 +161,6 @@ bwa-mem2 mem -t "$THREADS" \
 
 samtools index "${S}.sorted.bam"
 samtools flagstat "${S}.sorted.bam"
-```
-### Optional: removes intermediate files that will no longer be used
-### Note: since `S` was defined above (`S=SRR999581`), the sample ID can be replaced by `${S}` in all the following commands.
-```
-rm ${S}.sam ${S}.bam
-```
-###
-```
-gatk --java-options "-Xmx48g" MarkDuplicates \
-  -I ${S}.sorted.bam \
-  -O ${S}.dedup.bam \
-  -M ${S}.dedup.metrics.txt
-```
-###
-```
-samtools index ${S}.dedup.bam
-```
-###
-```
-rm ${S}.sorted.bam ${S}.sorted.bam.bai
 ```
 ### Marks PCR and optical duplicate reads (same start positions), so they are not counted as independent evidence in variant calling, and writes duplication metrics.
 ```
