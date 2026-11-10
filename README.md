@@ -137,6 +137,78 @@ bwa-mem2 mem -t "$THREADS" \
 samtools index "${S}.sorted.bam"
 samtools flagstat "${S}.sorted.bam"
 ```
+### Optional: removes intermediate files that will no longer be used
+```
+rm SRR999581.sam SRR999581.bam
+```
+###
+```
+gatk --java-options "-Xmx48g" MarkDuplicates \
+  -I SRR999581.sorted.bam \
+  -O SRR999581.dedup.bam \
+  -M SRR999581.dedup.metrics.txt
+```
+###
+```
+samtools index SRR999581.dedup.bam
+```
+###
+```
+rm SRR999581.sorted.bam SRR999581.sorted.bam.bai
+```
+###
+```
+gatk --java-options "-Xmx48g" BaseRecalibrator \
+  -R genome.fa \
+  -I SRR1427279.dedup.bam \
+  --known-sites gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz \
+  --known-sites gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz \
+  --known-sites gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz \
+  -O SRR1427279.recal.table
+```
+###
+```
+gatk --java-options "-Xmx48g" ApplyBQSR \
+  -R genome.fa \
+  -I SRR1427279.dedup.bam \
+  --bqsr-recal-file SRR1427279.recal.table \
+  -O SRR1427279.bqsr.bam
+```
+###
+```
+gatk --java-options "-Xmx48g" HaplotypeCaller \
+  -R genome.fa \
+  -I SRR1427279.bqsr.bam \
+  -O SRR1427279.g.vcf.gz \
+  -ERC GVCF \
+  --native-pair-hmm-threads 16
+```
+###
+```
+gatk --java-options "-Xmx48g" GenotypeGVCFs \
+  -R genome.fa \
+  -V SRR1427279.g.vcf.gz \
+  -O SRR1427279.vcf.gz
+```
+# Rode o pipeline com mais samples e depois pode junta-los em um unico arquivo .g..vcf
+###
+```
+gatk --java-options "-Xmx48g" CombineGVCFs \
+  -R genome.fa \
+  -V SRR1427279.g.vcf.gz \
+  -V SRR1451498.g.vcf.gz \
+  -V SRR1438802.g.vcf.gz \
+  -O AD_WXS_YES_3amostras.g.vcf.gz
+```
+###
+```
+```
+###
+```
+```
+###
+```
+```
 
 
 
