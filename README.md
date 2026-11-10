@@ -108,16 +108,24 @@ wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblie
 ```
 S=SRR999581
 THREADS="${SLURM_CPUS_PER_TASK:-16}"
+```
+# Exome target regions (+/- 100 bp padding); the BED must be in the same build as REF (to be run if the sample is WXS)
+```
+INTERVALS="-L $HOME/hg38/exome_calling_regions.bed -ip 100"
+```
 
 # T2T-CHM13v2.0
+``` 
 REF=$HOME/t2t/chm13v2.0_maskedY_rCRS.fa
 KNOWN_SITES="--known-sites $HOME/t2t/chm13v2.0_dbSNPv155.vcf.gz"
-
+```
 # hg38 (GRCh38 no-alt analysis set)
-# REF=$HOME/hg38/genome.fa
-# KNOWN_SITES="--known-sites $HOME/hg38/gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz --known-sites $HOME/hg38/gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz --known-sites $HOME/hg38/gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz"
-
+```
+REF=$HOME/hg38/genome.fa
+KNOWN_SITES="--known-sites $HOME/hg38/gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz --known-sites $HOME/hg38/gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz --known-sites $HOME/hg38/gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz"
+```
 # Check that the variables are set
+```
 echo "S=$S | THREADS=$THREADS | REF=$REF"
 echo "$KNOWN_SITES"
 ```
@@ -185,6 +193,7 @@ gatk --java-options "-Xmx48g" BaseRecalibrator \
   -R "$REF" \
   -I ${S}.dedup.bam \
   $KNOWN_SITES \
+# $INTERVALS \ # remove the '#' from the beginning of this line when the sample is WXS
   -O ${S}.recal.table
 ```
 ### Applies the recalibration model, writing a BAM with corrected base quality scores.
@@ -200,6 +209,7 @@ gatk --java-options "-Xmx48g" ApplyBQSR \
 gatk --java-options "-Xmx48g" HaplotypeCaller \
   -R "$REF" \
   -I ${S}.bqsr.bam \
+ # $INTERVALS \ # remove the '#' from the beginning of this line when the sample is WXS
   -O ${S}.g.vcf.gz \
   -ERC GVCF \
   --native-pair-hmm-threads "$THREADS"
