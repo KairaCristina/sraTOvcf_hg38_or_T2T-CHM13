@@ -100,5 +100,10 @@ wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblie
 ### Converts the local SRA file into paired FASTQ files (_1.fastq and _2.fastq, with unpaired reads in a separate file), using as many threads as CPUs allocated by Slurm (default 1), showing progress and writing temporary files to the current directory.
 ```
 fasterq-dump --split-3 --threads "${SLURM_CPUS_PER_TASK:-1}" --progress --temp . ./SRR999581/SRR999581.sra
-``
+```
+### It compresses every FASTQ file matching SRR999581_*.fastq into .fastq.gz with pigz, a parallel version of gzip.
+```
+pigz -p "${SLURM_CPUS_PER_TASK:-4}" SRR999581_*.fastq
+```
+
 
