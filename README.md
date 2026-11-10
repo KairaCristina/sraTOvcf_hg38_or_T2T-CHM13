@@ -122,6 +122,21 @@ fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
 ```
 fastqc -t 2 SRR999581_trim_1.fastq.gz SRR999581_trim_2.fastq.gz
 ```
+### Aligns the trimmed paired-end reads with bwa-mem2 (adding a read group), sorts the output by coordinate with samtools, then indexes the sorted BAM and prints mapping statistics. Set `REF` to the reference genome you want to use, e.g. T2T-CHM13v2.0 (`chm13v2.0_maskedY_rCRS.fa`) or hg38 (`genome.fa`); its bwa-mem2 index files must be in the same folder.
+```
+S=SRR999581
+REF= chm13v2.0_maskedY_rCRS.fa # or ~/Homo_sapiens/UCSC/hg38/Sequence/WholeGenomeFasta
+/genome.fa
+THREADS="${SLURM_CPUS_PER_TASK:-16}"
+
+bwa-mem2 mem -t "$THREADS" \
+  -R "@RG\tID:${S}\tSM:${S}\tPL:ILLUMINA\tLB:${S}" \
+  "$REF" "${S}_trim_1.fastq.gz" "${S}_trim_2.fastq.gz" \
+  | samtools sort -@ 4 -m 2G -T "${S}.sorttmp" -o "${S}.sorted.bam" -
+
+samtools index "${S}.sorted.bam"
+samtools flagstat "${S}.sorted.bam"
+```
 
 
 
