@@ -97,4 +97,8 @@ gatk IndexFeatureFile -I chm13v2.0_dbSNPv155.vcf.gz
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/chain/v1_nflo/grch38-chm13v2.chain
 ```
+### Converts the local SRA file into paired FASTQ files (_1.fastq and _2.fastq, with unpaired reads in a separate file), using as many threads as CPUs allocated by Slurm (default 1), showing progress and writing temporary files to the current directory.
+```
+fasterq-dump --split-3 --threads "${SLURM_CPUS_PER_TASK:-1}" --progress --temp . ./SRR999581/SRR999581.sra
+``
 
