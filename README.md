@@ -111,12 +111,12 @@ fastqc -t 2 SRR999581_1.fastq.gz SRR999581_2.fastq.gz
 ```
 ### Generalizable minimal trimming: adapters, low-quality 3' tail (Q20) and very short reads
 ```
-fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
-  -o "${S}_trim_1.fastq.gz" -O "${S}_trim_2.fastq.gz" \
+fastp -i SRR999581_1.fastq.gz" -I SRR999581_2.fastq.gz" \
+  -o SRR999581_trim_1.fastq.gz" -O SRR999581_trim_2.fastq.gz" \
   --detect_adapter_for_pe \
   --cut_tail --cut_tail_window_size 4 --cut_tail_mean_quality 20 \
   --length_required 36 -q 15 -u 40 \
-  -j "${S}.fastp.json" -h "${S}.fastp.html" --thread 16
+  -j SRR999581.fastp.json" -h SRR999581.fastp.html" --thread 16
 ```
 ### Visualize the read quality again to check if it improved after trimming.
 ```
@@ -138,23 +138,24 @@ samtools index "${S}.sorted.bam"
 samtools flagstat "${S}.sorted.bam"
 ```
 ### Optional: removes intermediate files that will no longer be used
+### Obs. como acima eu defini o 'S' : S=SRR999581 , agora posso trocar o srr do sample por ${S}
 ```
-rm SRR999581.sam SRR999581.bam
+rm ${S}.sam ${S}.bam
 ```
 ###
 ```
 gatk --java-options "-Xmx48g" MarkDuplicates \
-  -I SRR999581.sorted.bam \
-  -O SRR999581.dedup.bam \
-  -M SRR999581.dedup.metrics.txt
+  -I ${S}.sorted.bam \
+  -O ${S}.dedup.bam \
+  -M ${S}.dedup.metrics.txt
 ```
 ###
 ```
-samtools index SRR999581.dedup.bam
+samtools index ${S}.dedup.bam
 ```
 ###
 ```
-rm SRR999581.sorted.bam SRR999581.sorted.bam.bai
+rm ${S}.sorted.bam ${S}.sorted.bam.bai
 ```
 ### Marks PCR and optical duplicate reads (same start positions), so they are not counted as independent evidence in variant calling, and writes duplication metrics.
 ```
