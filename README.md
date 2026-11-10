@@ -118,5 +118,10 @@ fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
   --length_required 36 -q 15 -u 40 \
   -j "${S}.fastp.json" -h "${S}.fastp.html" --thread 16
 ```
+### Visualize the read quality again to check if it improved after trimming.
+```
+fastqc -t 2 SRR999581_trim_1.fastq.gz SRR999581_trim_2.fastq.gz
+```
+
 
 
