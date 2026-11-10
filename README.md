@@ -138,7 +138,7 @@ samtools index "${S}.sorted.bam"
 samtools flagstat "${S}.sorted.bam"
 ```
 ### Optional: removes intermediate files that will no longer be used
-### Obs. como acima eu defini o 'S' : S=SRR999581 , agora posso trocar o srr do sample por ${S}
+### Note: since `S` was defined above (`S=SRR999581`), the sample ID can be replaced by `${S}` in all the following commands.
 ```
 rm ${S}.sam ${S}.bam
 ```
