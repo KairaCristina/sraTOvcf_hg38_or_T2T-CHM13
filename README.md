@@ -196,6 +196,15 @@ gatk --java-options "-Xmx48g" BaseRecalibrator \
 # $INTERVALS \ # remove the '#' from the beginning of this line when the sample is WXS
   -O ${S}.recal.table
 ```
+# Other option:
+```
+gatk --java-options "-Xmx40g" BaseRecalibrator \
+  -R "$REF" \
+  -I ${S}.dedup.bam \
+  $KNOWN_SITES \
+  -L exome_calling_regions.bed -ip 100 \
+  -O ${S}.recal.table
+```
 ### Applies the recalibration model, writing a BAM with corrected base quality scores.
 ```
 gatk --java-options "-Xmx48g" ApplyBQSR \
@@ -214,6 +223,17 @@ gatk --java-options "-Xmx48g" HaplotypeCaller \
   -ERC GVCF \
   --native-pair-hmm-threads "$THREADS"
 ```
+# Other option:
+```
+gatk --java-options "-Xmx40g" HaplotypeCaller \
+  -R "$REF" \
+  -I ${S}.bqsr.bam \
+  -L exome_calling_regions.bed -ip 100 \
+  -O ${S}.g.vcf.gz \
+  -ERC GVCF \
+  --native-pair-hmm-threads "$THREADS"
+```
+
 ### Optional: genotypes the single-sample GVCF into a regular per-sample VCF (variant sites only).
 ```
 gatk --java-options "-Xmx48g" GenotypeGVCFs \
