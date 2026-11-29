@@ -3,7 +3,7 @@
 # Edit the two main choices below; everything else follows from them.
 # They can also be set when submitting, without editing this file, e.g.:
 #   DATA_TYPE=WXS GENOME=hg38 sbatch --array=1-10%5 sra2gvcf_submit_slurm.sh manifest.tsv
-BASE=/home/users/kcptomaz
+BASE=${BASE:-$HOME}             # folder holding t2t/ and hg38/ (default: your home)
 
 # === Main choices ==========================================================
 DATA_TYPE=${DATA_TYPE:-WGS}     # WGS (whole genome) or WXS (whole exome)
@@ -29,12 +29,13 @@ HG38_EXOME_BED=$BASE/hg38/exome_calling_regions.bed
 # === Output ================================================================
 # Results go to $OUT_BASE/<data type>_<genome>/<run>/ (e.g. wgs_hs1, wxs_hg38),
 # so runs made with different settings never mix.
-OUT_BASE=$BASE/sra2gvcf_out
+OUT_BASE=${OUT_BASE:-$BASE/sra2gvcf_out}
 
 # === Other options ===========================================================
 INTERVAL_PADDING=100            # WXS: bp added on each side of the exome targets
 EXCLUDE_BED=""                  # optional regions to skip in HaplotypeCaller
 DELETE_SOURCE=0                 # 1 = delete the .sra and raw FASTQ after trimming (keep 0 for pilots)
+CHECK_VERSIONS=${CHECK_VERSIONS:-1}  # 1 = stop if tool versions differ from versions.tsv (check_env.sh)
 
 # === Resources (16 CPUs / 64 GB Slurm job; PBS par16: 16 CPUs / 60 GB) ======
 THREADS=${SLURM_CPUS_PER_TASK:-${NCPUS:-16}}

@@ -1,0 +1,6 @@
+logs/
+*.bak
+*.bak[0-9]
+*_to_move.txt
+manifest_*.tsv
+patch_*.py

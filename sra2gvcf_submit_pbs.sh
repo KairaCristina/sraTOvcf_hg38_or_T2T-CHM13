@@ -10,6 +10,7 @@
 #   N=$(($(wc -l < manifest.tsv) - 1))
 #   qsub -J 1-$N -v MANIFEST=$PWD/manifest.tsv,DATA_TYPE=WGS,GENOME=hs1 sra2gvcf_submit_pbs.sh
 # Single sample (no array): add TASK=1 to -v and leave out -J.
+# Conda environment: CONDA_ENV in -v (default sra2gvcf, created from environment.yml).
 # Manifest columns (tab-separated, with header): run  source_dir  sample
 set -euo pipefail
 cd "$PBS_O_WORKDIR"
@@ -20,7 +21,7 @@ LINE=$(awk -v n="$TASK" 'NR == n + 1' "$MANIFEST")
 read -r RUN SRC SM <<<"$LINE"
 
 eval "$(conda shell.bash hook)"
-set +u; conda activate bioinfo2; set -u   # conda scripts may use unset variables
+set +u; conda activate "${CONDA_ENV:-sra2gvcf}"; set -u   # conda scripts may use unset variables
 
 export DATA_TYPE GENOME PIPELINE_CONFIG
 bash "$PBS_O_WORKDIR/sra2gvcf_sample.sh" "$RUN" "$SRC" "${SM:-$RUN}"

@@ -1,0 +1,13 @@
+package	version
+python	3.11.18
+openjdk	17.0.18
+sra-tools	3.4.1
+fastp	1.4.0
+fastqc	0.13.0
+multiqc	1.35
+bwa-mem2	2.3
+samtools	1.25
+bcftools	1.25
+htslib	1.25
+gatk4	4.6.2.0
+pigz	2.8

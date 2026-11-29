@@ -13,6 +13,7 @@
 #   sbatch --array=1-${N}%5 sra2gvcf_submit_slurm.sh manifest.tsv
 # Choose data type and genome in sra2gvcf_config.sh, or at submission:
 #   DATA_TYPE=WXS GENOME=hg38 sbatch --array=1-${N}%5 sra2gvcf_submit_slurm.sh manifest.tsv
+# Conda environment: CONDA_ENV (default sra2gvcf, created from environment.yml).
 # A task that hits the time limit can be resubmitted (e.g. --array=7): it
 # resumes from the last completed step.
 # Manifest columns (tab-separated, with header): run  source_dir  sample
@@ -25,6 +26,6 @@ read -r RUN SRC SM <<<"$LINE"
 
 module load miniconda3/24.7.1-gcc-12.2.0-ejsbpa4
 eval "$(conda shell.bash hook)"
-set +u; conda activate bioinfo2; set -u   # conda scripts may use unset variables
+set +u; conda activate "${CONDA_ENV:-sra2gvcf}"; set -u   # conda scripts may use unset variables
 
 bash "$SLURM_SUBMIT_DIR/sra2gvcf_sample.sh" "$RUN" "$SRC" "${SM:-$RUN}"

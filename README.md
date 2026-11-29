@@ -1,255 +1,316 @@
 # sraTOvcf_hg38_or_T2T-CHM13
-Step-by-step code for converting SRA files to FASTQ format, followed by trimming, alignment, and variant calling—including quality checks, sorting, and GATK-based processing. This workflow utilizes the best tools available for human genome alignment and variant calling.
 
-This pipeline utilizes certain scripts to operate on the HPC system at coaraci.ifi.unicamp—such as those for using `tmux` and allocating compute resources—but the remainder of the pipeline can be run on any Linux terminal, provided that Miniconda and the necessary tools are installed.
+Pipeline that takes Illumina paired-end runs (WGS or WXS) from a local `.sra` file (or raw FASTQ) to a per-sample gVCF, aligned to **T2T-CHM13v2.0 (hs1)** or **GRCh38 (hg38)**:
 
-### This command creates and starts a new tmux terminal manager session named jobs.
+`fasterq-dump` → `fastp` (trimming) → `bwa-mem2` + `samtools sort` → `MarkDuplicates` → `BaseRecalibrator` / `ApplyBQSR` (BQSR) → `HaplotypeCaller -ERC GVCF` (sharded per chromosome) → `MergeVcfs`
+
+Every sample is processed with **the same tools, the same versions and the same parameters**: versions are pinned in `environment.yml`, recorded in `versions.tsv` and checked by `check_env.sh` before any sample is processed.
+
+The scripts were written for the Unicamp HPC clusters **Coaraci** (Slurm) and **Cenapad/Lovelace** (PBS), but run on any Linux system with conda.
+
+## Repository contents
+
+| File | What it does |
+|---|---|
+| `environment.yml` | Conda environment `sra2gvcf` with every tool pinned to the validated version |
+| `versions.tsv` | Expected version of each package (read by `check_env.sh`) |
+| `check_env.sh` | Checks tool versions and reference files before running |
+| `sra2gvcf_config.sh` | Settings: data type (WGS/WXS), genome (hs1/hg38), paths, resources |
+| `sra2gvcf_sample.sh` | Processes one run from `.sra`/FASTQ to gVCF; resumes from the last completed step |
+| `sra2gvcf_submit_slurm.sh` | Slurm job array (Coaraci): one task per manifest line |
+| `sra2gvcf_submit_pbs.sh` | PBS job array (Cenapad/Lovelace): one task per manifest line |
+| `make_manifest.py` | Builds the manifest (run, folder, sample) from a list of SRR accessions |
+
+## Outputs
+
+Results go to `$OUT_BASE/<data type>_<genome>/<run>/` (for example `sra2gvcf_out/wgs_hs1/SRR1578844/`), so runs with different settings never mix. Only these files are kept:
+
+| File | Content |
+|---|---|
+| `<run>_trim_1.fastq.gz`, `<run>_trim_2.fastq.gz` | Trimmed reads (independent of the reference) |
+| `<run>_<genome>.g.vcf.gz` (+ `.tbi`) | Per-sample gVCF; the name says the reference build, e.g. `SRR1578844_hs1.g.vcf.gz` or `SRR1578844_hg38.g.vcf.gz` |
+| `logs/` | `pipeline.log` (steps, versions, read-count check), fastp report, duplicate metrics, flagstat, HaplotypeCaller logs |
+
+Intermediate BAM files are deleted once the next step has finished. Joint genotyping of all samples is a separate step (see [Joint genotyping](#7-joint-genotyping)).
+
+---
+
+## 1. Get a compute node
+
+Do not run the pipeline on the login node. Start a `tmux` session first, so the work survives a lost connection (`tmux attach -t jobs` to come back):
 ```
 tmux new -s jobs
 ```
-### Opens an interactive shell on node r1n52 of the serial partition with 1 CPU, 110 GB of RAM and a 12-hour time limit in coaraci.ifi.unicamp HPC. Request more CPUs (e.g. `-p par48-x -c 16 --mem=64G`) for the alignment and variant-calling steps.
+Coaraci (Slurm): interactive node with 16 CPUs and 64 GB.
 ```
-srun -p serial -w r1n52 -c 1 --mem=110G -t 12:00:00 --pty bash
+srun -p par48-x -c 16 --mem=64G -t 24:00:00 --pty bash
+```
+Cenapad/Lovelace (PBS): interactive node in `par16` (16 CPUs, at most 60 GB).
+```
+qsub -I -q par16 -l select=1:ncpus=16:mem=60gb -l walltime=24:00:00
 ```
 
-### This code configures your terminal session environment (in Bash) so that you can use the Conda (Miniconda) package and virtual environment manager on a high-performance computing (HPC) cluster such as those that employ a module system. Run it again in every new shell, including inside `srun` sessions and `sbatch` jobs.
+## 2. Create the pinned conda environment (once per cluster)
+
+Load conda. Run this again in every new shell, `srun` session or job.
 ```
+# Coaraci
 module load miniconda3/24.7.1-gcc-12.2.0-ejsbpa4
 eval "$(conda shell.bash hook)"
+# Cenapad/Lovelace
+source ~/.bashrc
 ```
-### This code creates a Conda environment configuration file named bioinfo2_coaraci.yml in your home directory (~), containing a list of bioinformatics tools ready for installation.
+Get the repository and create the environment from `environment.yml` (every package with a fixed version):
 ```
-cat > ~/bioinfo2_coaraci.yml << 'EOF'
-name: bioinfo2
-channels:
-  - conda-forge
-  - bioconda
-dependencies:
-  - python=3.11
-  - sra-tools
-  - parallel-fastq-dump
-  - fastqc
-  - fastp
-  - multiqc
-  - bwa
-  - bwa-mem2
-  - samtools
-  - bcftools
-  - htslib
-  - gatk4
-  - freebayes
-  - beagle
-  - parallel
-EOF
+git clone https://github.com/KairaCristina/sraTOvcf_hg38_or_T2T-CHM13.git
+cd sraTOvcf_hg38_or_T2T-CHM13
+conda env create -f environment.yml
+conda activate sra2gvcf
 ```
 
-### These commands globally configure how Conda searches for and downloads packages on your system, by adjusting repository channels and the priority order for searches.
+## 3. Check the environment, tools and versions
 
+With the environment active, from the repository folder:
 ```
-conda config --add channels bioconda
-conda config --add channels conda-forge
+bash check_env.sh
 ```
+It compares every package installed in the active environment with `versions.tsv`, checks that each command (`gatk`, `bwa-mem2`, `samtools`...) comes from this environment and not from a cluster module, and checks the reference files for the genome chosen in `sra2gvcf_config.sh`. To check another genome or data type without editing the config:
+```
+GENOME=hg38 DATA_TYPE=WXS bash check_env.sh
+```
+Expected output (abridged):
+```
+== tools (environment: /home/.../envs/sra2gvcf)
+package    expected     found        command        status
+fastp      1.4.0        1.4.0        fastp          OK
+bwa-mem2   2.2.1        2.2.1        bwa-mem2       OK
+samtools   1.25         1.25         samtools       OK
+gatk4      4.6.2.0      4.6.2.0      gatk           OK
+...
+== references (DATA_TYPE=WGS, GENOME=hs1)
+OK     /home/.../t2t/chm13v2.0_maskedY_rCRS.fa
+...
+RESULT: OK, environment matches versions.tsv
+```
+If a line says `VERSION DIFFERS`, install the expected version (`conda install -n sra2gvcf <package>=<version>`) or recreate the environment from `environment.yml`. If it says `COMMAND NOT FROM ENV`, a module or another installation comes first in `PATH`: `module purge`, then activate the environment again.
 
-### These two commands, when combined, are used to create and activate a new virtual environment in Conda based on a configuration file.
+`sra2gvcf_sample.sh` runs the same tool check (`check_env.sh --tools-only`) before every sample and stops if a version differs. The table goes to the sample's `pipeline.log`, which keeps a record of the versions used. `CHECK_VERSIONS=0` skips the check (not recommended).
 
-```
-conda env create -f ~/bioinfo2_coaraci.yml
-conda activate bioinfo2
-```
-## Download the human genome you will use; for hg38, download:
-```
-# Illumina iGenomes UCSC hg38 (contains Sequence/WholeGenomeFasta/genome.fa)
-wget http://igenomes.illumina.com.s3-website-us-east-1.amazonaws.com/Homo_sapiens/UCSC/hg38/Homo_sapiens_UCSC_hg38.tar.gz
-```
-### GATK hg38 known sites (SNPs, indels, dbSNP) + tabix indexes: used by BaseRecalibrator (BQSR) to mask real variants when recalibrating base qualities
-```
-wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/1000G_phase1.snps.high_confidence.hg38.vcf.gz
-wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/1000G_phase1.snps.high_confidence.hg38.vcf.gz.tbi
-wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz
-wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz.tbi
-wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Homo_sapiens_assembly38.dbsnp138.vcf.gz
-wget https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/Homo_sapiens_assembly38.dbsnp138.vcf.gz.tbi
-```
+For maintainers only: `versions.tsv` and `environment.yml` were recorded with `bash check_env.sh --record` in the environment used for the validation run. Running it again overwrites both files with the active environment's versions.
 
-## Download the human genome you will use; for T2T-CHM13v2.0, download:
-### T2T-CHM13v2.0 analysis set for short reads: chrY PARs hard-masked, chrM replaced by rCRS
+## 4. Download and index the reference genomes (once per cluster)
+
+The config expects the files in `$HOME/t2t` and `$HOME/hg38` (change `BASE` or the paths in `sra2gvcf_config.sh` otherwise).
+
+### T2T-CHM13v2.0 (hs1)
+Analysis set for short reads: chrY PARs hard-masked, chrM replaced by rCRS.
 ```
+mkdir -p ~/t2t && cd ~/t2t
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/chm13v2.0_maskedY_rCRS.fa.gz
-```
-### README of the analysis set files, with their md5 checksums
-```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/analysis_set/README.txt
 ```
-### Verifies the FASTA download against the md5 listed in the README
+Verify the FASTA download against the md5 listed in the README:
 ```
 expected=$(grep 'chm13v2.0_maskedY_rCRS.fa.gz' README.txt | grep -oE '[0-9a-f]{32}' | head -n 1)
 observed=$(md5sum chm13v2.0_maskedY_rCRS.fa.gz | cut -d' ' -f1)
 [ -n "$expected" ] && [ "$expected" = "$observed" ] && echo "md5 OK" || echo "md5 MISMATCH or not found in README"
 ```
-### Build the reference indexes (not included in the download)
+Build the indexes (`bwa-mem2 index` needs ~100 GB RAM: run it on a compute node):
 ```
 gunzip -k chm13v2.0_maskedY_rCRS.fa.gz
 samtools faidx chm13v2.0_maskedY_rCRS.fa
 gatk CreateSequenceDictionary -R chm13v2.0_maskedY_rCRS.fa -O chm13v2.0_maskedY_rCRS.dict
-bwa-mem2 index chm13v2.0_maskedY_rCRS.fa   # needs ~100 GB RAM: run on a compute node, not on the login node
+bwa-mem2 index chm13v2.0_maskedY_rCRS.fa
 ```
-### T2T known sites: dbSNP 155 lifted over from GRCh38 by the T2T consortium (SNPs and indels): used by BaseRecalibrator (BQSR) to mask real variants when recalibrating base qualities
+Known sites for BQSR: dbSNP 155 lifted over to T2T by the T2T consortium (SNPs and indels). The index is not provided with the download (~40 min on 1 CPU):
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/annotation/liftover/chm13v2.0_dbSNPv155.vcf.gz
-# create the index (not provided with the download); ~40 min on 1 CPU
 gatk IndexFeatureFile -I chm13v2.0_dbSNPv155.vcf.gz
 ```
-### Optional (not needed by the pipeline): GRCh38 -> T2T chain, to lift over hg38 files (e.g. Mills and 1000G known sites, or results for hg38-only databases) to T2T coordinates
+Optional (not used by the pipeline): GRCh38 → T2T chain, to lift over hg38 files to T2T coordinates.
 ```
 wget -c https://s3-us-west-2.amazonaws.com/human-pangenomics/T2T/CHM13/assemblies/chain/v1_nflo/grch38-chm13v2.chain
 ```
-### Sets the sample, threads, reference genome and known sites used by all the steps below. Choose T2T-CHM13v2.0 or hg38 (commented lines); REF and KNOWN_SITES must come from the same genome build. Run this block again in every new shell (new tmux window, srun session or sbatch job).
-### Note: since `S` is defined here (`S=SRR999581`), the sample ID is replaced by `${S}` in all the following commands. To process another sample, change only this line.
+There is no exome target BED in T2T coordinates yet, so WXS on hs1 is called genome-wide.
+
+### GRCh38 (hg38)
+Illumina iGenomes UCSC hg38 (GRCh38 no-alt analysis set; contains `Sequence/WholeGenomeFasta/genome.fa`, `.fai` and `.dict`):
+```
+mkdir -p ~/hg38 && cd ~/hg38
+wget -c http://igenomes.illumina.com.s3-website-us-east-1.amazonaws.com/Homo_sapiens/UCSC/hg38/Homo_sapiens_UCSC_hg38.tar.gz
+tar -xzf Homo_sapiens_UCSC_hg38.tar.gz Homo_sapiens/UCSC/hg38/Sequence/WholeGenomeFasta
+cp Homo_sapiens/UCSC/hg38/Sequence/WholeGenomeFasta/genome.* .
+bwa-mem2 index genome.fa      # ~100 GB RAM: run it on a compute node
+```
+GATK known sites for BQSR (dbSNP, Mills indels, 1000G SNPs) with their indexes:
+```
+mkdir -p ~/hg38/gatk_resources && cd ~/hg38/gatk_resources
+G=https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0
+for f in Homo_sapiens_assembly38.dbsnp138.vcf.gz Mills_and_1000G_gold_standard.indels.hg38.vcf.gz 1000G_phase1.snps.high_confidence.hg38.vcf.gz; do
+  wget -c "$G/$f" "$G/$f.tbi"
+done
+```
+Exome target regions for WXS (Broad exome calling regions), converted from interval_list to BED:
+```
+cd ~/hg38
+wget -c https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/exome_calling_regions.v1.1.interval_list
+grep -v '^@' exome_calling_regions.v1.1.interval_list | awk 'BEGIN{OFS="\t"} {print $1, $2 - 1, $3}' > exome_calling_regions.bed
+```
+Run `bash check_env.sh` again (step 3) to confirm that every reference file is in place.
+
+## 5. Configure
+
+Edit `sra2gvcf_config.sh`. The two main choices:
+
+| Variable | Values | Effect |
+|---|---|---|
+| `DATA_TYPE` | `WGS` or `WXS` | WXS with an exome BED: BQSR and HaplotypeCaller only look at the targets ± `INTERVAL_PADDING` (100 bp) |
+| `GENOME` | `hs1` or `hg38` | Sets the reference FASTA, the known sites and the exome BED |
+
+Both can also be given when running or submitting, without editing the file (`DATA_TYPE=WXS GENOME=hg38 ...`). Other options: `BASE` (default `$HOME`), `OUT_BASE`, `DELETE_SOURCE` (1 = delete the `.sra` and raw FASTQ after trimming, only if the read count matches the SRA), and the CPU/memory settings (`THREADS`, `JAVA_MEM`, `HC_JOBS`, `HC_MEM`). On PBS `par16` (60 GB), use `JAVA_MEM=24` and `HC_JOBS=4`.
+
+Trimming parameters are fixed in `sra2gvcf_sample.sh`, so every sample gets the same trimming: `--detect_adapter_for_pe --cut_tail --cut_tail_window_size 4 --cut_tail_mean_quality 20 --length_required 36 -q 15 -u 40`.
+
+## 6. Run
+
+### Manifest
+List the SRR accessions (one per line) in a text file and build the manifest from the folder that holds the `.sra` files (`<run>.sra` or `<run>/<run>.sra`):
+```
+python3 make_manifest.py runs.txt /path/to/sra_folder > manifest.tsv
+```
+The manifest is tab-separated with a header: `run  source_dir  sample`. `sample` becomes the read-group `SM` tag; replace it with the subject ID when several runs belong to the same person.
+
+### Test one sample first
+On a compute node (step 1), with the environment active:
+```
+cd ~/sraTOvcf_hg38_or_T2T-CHM13
+bash check_env.sh
+DATA_TYPE=WXS GENOME=hs1 bash sra2gvcf_sample.sh SRR1578844 ~/wxs_from_sra/SRR1578844
+```
+Follow the progress in `$OUT_BASE/<data type>_<genome>/<run>/logs/pipeline.log`.
+
+### All samples: Slurm (Coaraci)
+From the repository folder:
+```
+mkdir -p logs
+N=$(($(wc -l < manifest.tsv) - 1))
+DATA_TYPE=WGS GENOME=hs1 sbatch --array=1-${N}%5 sra2gvcf_submit_slurm.sh manifest.tsv
+```
+`%5` limits how many samples run at once. Monitor with `squeue -u $USER` and `sacct -j <jobid> --format=JobID,State,Elapsed,MaxRSS`.
+
+### All samples: PBS (Cenapad/Lovelace)
+```
+N=$(($(wc -l < manifest.tsv) - 1))
+qsub -J 1-$N -v MANIFEST=$PWD/manifest.tsv,DATA_TYPE=WGS,GENOME=hs1 sra2gvcf_submit_pbs.sh
+```
+Monitor with `qstat -u $USER`. For a single sample, use `-v TASK=1,...` without `-J`.
+
+Both submit scripts activate the `sra2gvcf` environment (another name: `CONDA_ENV=<name>`).
+
+### Resuming
+A task that fails or reaches the time limit can be resubmitted (e.g. `--array=7`): the script checks the files from the last step backwards and continues from the last completed step. Each step writes to a temporary name and renames it only after success, so an existing final file is always complete. A gVCF made with another reference makes the script stop instead of overwriting it.
+
+## 7. Joint genotyping
+
+All gVCFs must come from the same reference and the same environment. Combine them and genotype jointly:
+```
+GENOME=hs1
+REF=$HOME/t2t/chm13v2.0_maskedY_rCRS.fa
+gatk --java-options "-Xmx48g" CombineGVCFs -R "$REF" \
+  -V SRR999581_${GENOME}.g.vcf.gz \
+  -V SRR999555_${GENOME}.g.vcf.gz \
+  -V SRR999568_${GENOME}.g.vcf.gz \
+  -O cohort_${GENOME}.g.vcf.gz
+gatk --java-options "-Xmx48g" GenotypeGVCFs -R "$REF" \
+  -V cohort_${GENOME}.g.vcf.gz \
+  -O cohort_${GENOME}.vcf.gz
+```
+For hundreds of samples, use `GenomicsDBImport` instead of `CombineGVCFs`. `-D <dbSNP VCF>` in GenotypeGVCFs fills the ID column with rsIDs (`chm13v2.0_dbSNPv155.vcf.gz` for hs1, `Homo_sapiens_assembly38.dbsnp138.vcf.gz` for hg38).
+
+---
+
+## Appendix: manual step-by-step
+
+The same steps and parameters as `sra2gvcf_sample.sh`, run by hand for one sample (useful to understand or debug the pipeline). Use the same `sra2gvcf` environment and run `bash check_env.sh` first. The only difference from the script is HaplotypeCaller, which here runs on the whole genome at once instead of per chromosome; variant sites are the same, but a few reference-confidence blocks at the shard boundaries may differ.
+
+Define the sample, threads and genome. Run this block again in every new shell:
 ```
 S=SRR999581
 THREADS="${SLURM_CPUS_PER_TASK:-16}"
+GENOME=hs1                                            # hs1 or hg38
+if [ "$GENOME" = hs1 ]; then
+  REF=$HOME/t2t/chm13v2.0_maskedY_rCRS.fa
+  KNOWN_SITES=(--known-sites "$HOME/t2t/chm13v2.0_dbSNPv155.vcf.gz")
+else
+  REF=$HOME/hg38/genome.fa
+  KNOWN_SITES=(--known-sites "$HOME/hg38/gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz"
+               --known-sites "$HOME/hg38/gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz"
+               --known-sites "$HOME/hg38/gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz")
+fi
+INTERVALS=()                                          # WGS: whole genome
+# INTERVALS=(-L "$HOME/hg38/exome_calling_regions.bed" -ip 100)   # WXS on hg38: exome targets +/- 100 bp
+echo "S=$S | THREADS=$THREADS | GENOME=$GENOME | REF=$REF"
+echo "${KNOWN_SITES[@]}" "${INTERVALS[@]}"
 ```
-# Exome target regions (+/- 100 bp padding); the BED must be in the same build as REF (to be run if the sample is WXS)
+Convert the SRA file into paired FASTQ files (unpaired reads go to a separate file, not used):
 ```
-INTERVALS="-L $HOME/hg38/exome_calling_regions.bed -ip 100"
+fasterq-dump ./${S}/${S}.sra --split-3 --skip-technical --threads "$THREADS" --temp . --progress
 ```
-
-# T2T-CHM13v2.0
-``` 
-REF=$HOME/t2t/chm13v2.0_maskedY_rCRS.fa
-KNOWN_SITES="--known-sites $HOME/t2t/chm13v2.0_dbSNPv155.vcf.gz"
-```
-# hg38 (GRCh38 no-alt analysis set)
-```
-REF=$HOME/hg38/genome.fa
-KNOWN_SITES="--known-sites $HOME/hg38/gatk_resources/Homo_sapiens_assembly38.dbsnp138.vcf.gz --known-sites $HOME/hg38/gatk_resources/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz --known-sites $HOME/hg38/gatk_resources/1000G_phase1.snps.high_confidence.hg38.vcf.gz"
-```
-# Check that the variables are set
-```
-echo "S=$S | THREADS=$THREADS | REF=$REF"
-echo "$KNOWN_SITES"
-```
-### Converts the local SRA file into paired FASTQ files (_1.fastq and _2.fastq, with unpaired reads in a separate file), using as many threads as CPUs allocated by Slurm (default 1), showing progress and writing temporary files to the current directory. For WGS this can take many hours on 1 CPU: request more CPUs and enough time.
-```
-fasterq-dump --split-3 --threads "${SLURM_CPUS_PER_TASK:-1}" --progress --temp . ./${S}/${S}.sra
-```
-### Checks that the FASTQ files are complete: the number of reads in each file must equal the number of spots in the SRA file.
+Check that the FASTQ files are complete: the number of reads in each file must equal the number of spots in the SRA file.
 ```
 sra-stat --quick --xml ./${S}/${S}.sra | grep -oP 'spot_count="\K[0-9]+' | head -n 1
 echo $(( $(wc -l < ${S}_1.fastq) / 4 ))
 echo $(( $(wc -l < ${S}_2.fastq) / 4 ))
 ```
-### Compresses every FASTQ file matching SRR999581_*.fastq into .fastq.gz with pigz, a parallel version of gzip.
+Compress the FASTQ files and check their quality:
 ```
-pigz -p "${SLURM_CPUS_PER_TASK:-4}" ${S}_*.fastq
-```
-### Runs FastQC with 2 threads to generate quality-control reports for the paired-end reads.
-```
+pigz -p "$THREADS" ${S}_1.fastq ${S}_2.fastq
 fastqc -t 2 ${S}_1.fastq.gz ${S}_2.fastq.gz
 ```
-### Generalizable minimal trimming: adapters, low-quality 3' tail (Q20) and very short reads
+Trim adapters, the low-quality 3' tail (Q20) and very short reads, then check the quality again:
 ```
-fastp -i "${S}_1.fastq.gz" -I "${S}_2.fastq.gz" \
-  -o "${S}_trim_1.fastq.gz" -O "${S}_trim_2.fastq.gz" \
+fastp -i ${S}_1.fastq.gz -I ${S}_2.fastq.gz \
+  -o ${S}_trim_1.fastq.gz -O ${S}_trim_2.fastq.gz \
   --detect_adapter_for_pe \
   --cut_tail --cut_tail_window_size 4 --cut_tail_mean_quality 20 \
   --length_required 36 -q 15 -u 40 \
-  -j "${S}.fastp.json" -h "${S}.fastp.html" --thread "$THREADS"
-```
-### Visualizes the read quality again to check if it improved after trimming.
-```
+  -j ${S}.fastp.json -h ${S}.fastp.html --thread "$THREADS"
 fastqc -t 2 ${S}_trim_1.fastq.gz ${S}_trim_2.fastq.gz
 ```
-### Aligns the trimmed paired-end reads with bwa-mem2 (adding a read group), sorts the output by coordinate with samtools.
+Align with bwa-mem2 (with a read group) and sort by coordinate. `-K 100000000` processes the reads in batches of a fixed size, so the alignment is identical whatever the number of threads:
 ```
-bwa-mem2 mem -t "$THREADS" \
-  -R "@RG\tID:${S}\tSM:${S}\tPL:ILLUMINA\tLB:${S}" \
-  "$REF" "${S}_trim_1.fastq.gz" "${S}_trim_2.fastq.gz" \
-  | samtools sort -@ 4 -m 2G -T "${S}.sorttmp" -o "${S}.sorted.bam" -
+bwa-mem2 mem -t "$THREADS" -K 100000000 \
+  -R "@RG\tID:${S}\tSM:${S}\tPL:ILLUMINA\tLB:${S}\tPU:${S}" \
+  "$REF" ${S}_trim_1.fastq.gz ${S}_trim_2.fastq.gz \
+  | samtools sort -@ 4 -m 2G -T ${S}.sorttmp -o ${S}.sorted.bam -
+samtools index ${S}.sorted.bam
 ```
-### ...then indexes the sorted BAM and prints mapping statistics. Uses the `REF` set above; its bwa-mem2 index files must be in the same folder. No intermediate SAM file is written.
-```  
-samtools index "${S}.sorted.bam"
-samtools flagstat "${S}.sorted.bam"
+Mark PCR and optical duplicates, so they are not counted as independent evidence, then index and summarise:
 ```
-### Marks PCR and optical duplicate reads (same start positions), so they are not counted as independent evidence in variant calling, and writes duplication metrics.
-```
-gatk --java-options "-Xmx48g" MarkDuplicates \
-  -I ${S}.sorted.bam \
-  -O ${S}.dedup.bam \
-  -M ${S}.dedup.metrics.txt
-```
-### Indexes the deduplicated BAM so GATK can access any region quickly.
-```
+gatk --java-options "-Xmx32g" MarkDuplicates \
+  -I ${S}.sorted.bam -O ${S}.dedup.bam -M ${S}.dedup.metrics.txt
 samtools index ${S}.dedup.bam
+samtools flagstat ${S}.dedup.bam > ${S}.flagstat.txt
+rm ${S}.sorted.bam ${S}.sorted.bam.bai        # optional: no longer needed
 ```
-### Optional: removes the sorted BAM and its index, no longer used after MarkDuplicates.
+Base quality score recalibration: build the model outside the known variant sites, then apply it:
 ```
-rm ${S}.sorted.bam ${S}.sorted.bam.bai
-```
-### Builds the base quality recalibration model (BQSR): measures systematic sequencing errors outside known variant sites, using the known sites set above.
-```
-gatk --java-options "-Xmx48g" BaseRecalibrator \
-  -R "$REF" \
-  -I ${S}.dedup.bam \
-  $KNOWN_SITES \
-# $INTERVALS \ # remove the '#' from the beginning of this line when the sample is WXS
+gatk --java-options "-Xmx32g" BaseRecalibrator \
+  -R "$REF" -I ${S}.dedup.bam "${KNOWN_SITES[@]}" "${INTERVALS[@]}" \
   -O ${S}.recal.table
-```
-# Other option:
-```
-gatk --java-options "-Xmx40g" BaseRecalibrator \
-  -R "$REF" \
-  -I ${S}.dedup.bam \
-  $KNOWN_SITES \
-  -L exome_calling_regions.bed -ip 100 \
-  -O ${S}.recal.table
-```
-### Applies the recalibration model, writing a BAM with corrected base quality scores.
-```
-gatk --java-options "-Xmx48g" ApplyBQSR \
-  -R "$REF" \
-  -I ${S}.dedup.bam \
-  --bqsr-recal-file ${S}.recal.table \
+gatk --java-options "-Xmx32g" ApplyBQSR \
+  -R "$REF" -I ${S}.dedup.bam --bqsr-recal-file ${S}.recal.table \
   -O ${S}.bqsr.bam
 ```
-### Calls variants for this sample in GVCF mode: records variant sites and reference-confidence blocks, so that samples can later be genotyped together.
+Call variants in GVCF mode (variant sites plus reference-confidence blocks, for joint genotyping later). The output name carries the reference build:
 ```
-gatk --java-options "-Xmx48g" HaplotypeCaller \
-  -R "$REF" \
-  -I ${S}.bqsr.bam \
- # $INTERVALS \ # remove the '#' from the beginning of this line when the sample is WXS
-  -O ${S}.g.vcf.gz \
-  -ERC GVCF \
+gatk --java-options "-Xmx32g" HaplotypeCaller \
+  -R "$REF" -I ${S}.bqsr.bam "${INTERVALS[@]}" \
+  -O ${S}_${GENOME}.g.vcf.gz -ERC GVCF \
   --native-pair-hmm-threads "$THREADS"
 ```
-# Other option:
+Optional: genotype the single-sample gVCF into a regular VCF (variant sites only):
 ```
-gatk --java-options "-Xmx40g" HaplotypeCaller \
-  -R "$REF" \
-  -I ${S}.bqsr.bam \
-  -L exome_calling_regions.bed -ip 100 \
-  -O ${S}.g.vcf.gz \
-  -ERC GVCF \
-  --native-pair-hmm-threads "$THREADS"
-```
-
-### Optional: genotypes the single-sample GVCF into a regular per-sample VCF (variant sites only).
-```
-gatk --java-options "-Xmx48g" GenotypeGVCFs \
-  -R "$REF" \
-  -V ${S}.g.vcf.gz \
- # -D chm13v2.0_dbSNPv155.vcf.gz \ # -D fills the ID column of the VCF with the rsID for each known variant. This provides in Layer 1 (hs1) what avsnp151 would only provide after the liftover to hg38.
- # -D Homo_sapiens_assembly38.dbsnp138.vcf.gz \ # or this file to hg38
-  -O ${S}.vcf.gz
-```
-# Run the pipeline for more samples, then combine their GVCFs into a single multi-sample .g.vcf.gz file
-### Combines the per-sample GVCFs into one multi-sample GVCF (all made with the same reference), ready for joint genotyping with GenotypeGVCFs.
-```
-gatk --java-options "-Xmx48g" CombineGVCFs \
-  -R "$REF" \
-  -V SRR999581.g.vcf.gz \
-  -V SRR999555.g.vcf.gz \
-  -V SRR999568.g.vcf.gz \
-  -O AD_WGS_YES_3samples.g.vcf.gz
+gatk --java-options "-Xmx32g" GenotypeGVCFs \
+  -R "$REF" -V ${S}_${GENOME}.g.vcf.gz -O ${S}_${GENOME}.vcf.gz
 ```

@@ -21,7 +21,7 @@
 # Each step writes to a temporary name and renames it only after success, so an
 # existing final file is always complete. Kept at the end in $OUT_ROOT/<run>/:
 #   <run>_trim_1.fastq.gz, <run>_trim_2.fastq.gz   trimmed reads
-#   <run>.g.vcf.gz (+ .tbi)                         per-sample gVCF
+#   <run>_<genome>.g.vcf.gz (+ .tbi)                per-sample gVCF, e.g. SRR1578844_hs1.g.vcf.gz
 # Logs and small QC reports (fastp, duplicate metrics, flagstat) go to logs/.
 # Joint genotyping of all samples is done afterwards, in a separate step.
 set -euo pipefail
@@ -58,6 +58,11 @@ flock -n 9 || die "another job is already processing this run"
 for tool in fasterq-dump fastp bwa-mem2 samtools gatk bcftools python3; do
     command -v "$tool" >/dev/null || die "$tool not found in PATH"
 done
+# Same tools and versions for every sample: compare with versions.tsv
+if [ "${CHECK_VERSIONS:-1}" = 1 ]; then
+    [ -s "$SCRIPT_DIR/versions.tsv" ] || die "versions.tsv not found in $SCRIPT_DIR (CHECK_VERSIONS=0 skips this check)"
+    bash "$SCRIPT_DIR/check_env.sh" --tools-only || die "tool versions differ from versions.tsv (see table above)"
+fi
 [ -s "$REF" ] || die "reference not found: $REF"
 [ -s "$REF.fai" ] || die "missing $REF.fai (samtools faidx)"
 [ -s "${REF%.*}.dict" ] || die "missing ${REF%.*}.dict (gatk CreateSequenceDictionary)"
@@ -89,7 +94,7 @@ SORTED="$OUT/$RUN.sorted.bam"
 DEDUP="$OUT/$RUN.dedup.bam"
 RECAL="$OUT/$RUN.recal.table"
 BQSR="$OUT/$RUN.bqsr.bam"
-GVCF="$OUT/$RUN.g.vcf.gz"
+GVCF="$OUT/${RUN}_${GENOME}.g.vcf.gz"    # reference build in the name (hs1 or hg38)
 
 # --- Helpers -----------------------------------------------------------------
 # First existing, non-empty file among the candidate paths
@@ -322,6 +327,13 @@ PY
 
 # --- Find the starting step, checking from the last file backwards ----------
 STEPS=(fasterq fastp align markdup baserecal applybqsr haplotypecaller)
+# gVCF made by an earlier version of this script (no genome in the name): rename it
+OLD_GVCF="$OUT/$RUN.g.vcf.gz"
+if [ ! -e "$GVCF" ] && gvcf_ok "$OLD_GVCF"; then
+    mv "$OLD_GVCF.tbi" "$GVCF.tbi"
+    mv "$OLD_GVCF" "$GVCF"
+    log "renamed $(basename "$OLD_GVCF") to $(basename "$GVCF")"
+fi
 if gvcf_ok "$GVCF"; then
     log "gVCF already complete, only cleaning up"
     final_cleanup
