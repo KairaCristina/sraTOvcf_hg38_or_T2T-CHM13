@@ -83,7 +83,7 @@ Expected output (abridged):
 == tools (environment: /home/.../envs/sra2gvcf)
 package    expected     found        command        status
 fastp      1.4.0        1.4.0        fastp          OK
-bwa-mem2   2.2.1        2.2.1        bwa-mem2       OK
+bwa-mem2   2.3          2.3          bwa-mem2       OK
 samtools   1.25         1.25         samtools       OK
 gatk4      4.6.2.0      4.6.2.0      gatk           OK
 ...
