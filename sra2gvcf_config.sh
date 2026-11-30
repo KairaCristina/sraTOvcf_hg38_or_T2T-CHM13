@@ -37,13 +37,14 @@ EXCLUDE_BED=""                  # optional regions to skip in HaplotypeCaller
 DELETE_SOURCE=0                 # 1 = delete the .sra and raw FASTQ after trimming (keep 0 for pilots)
 CHECK_VERSIONS=${CHECK_VERSIONS:-1}  # 1 = stop if tool versions differ from versions.tsv (check_env.sh)
 
-# === Resources (16 CPUs / 64 GB Slurm job; PBS par16: 16 CPUs / 60 GB) ======
+# === Resources (16 CPUs / 54 GB Slurm job; PBS par16: 16 CPUs / 60 GB) ======
 THREADS=${SLURM_CPUS_PER_TASK:-${NCPUS:-16}}
+ALIGN_THREADS=${ALIGN_THREADS:-8}   # bwa-mem2 threads: ~3 GB RAM each plus the index (8 fit in 54 GB)
 SORT_THREADS=4
 SORT_MEM=2G
-JAVA_MEM=32                     # GB for MarkDuplicates and BQSR
-HC_JOBS=6                       # HaplotypeCaller shards running in parallel
-HC_MEM=6                        # GB per shard (6 x 6 = 36 GB)
+JAVA_MEM=${JAVA_MEM:-32}        # GB for MarkDuplicates and BQSR
+HC_JOBS=${HC_JOBS:-6}           # HaplotypeCaller shards running in parallel
+HC_MEM=${HC_MEM:-6}             # GB per shard (6 x 6 = 36 GB)
 HC_PAIRHMM=2                    # PairHMM threads per shard
 
 # === Derived settings (do not edit below this line) ==========================

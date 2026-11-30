@@ -2,7 +2,7 @@
 #SBATCH --job-name=sra2gvcf
 #SBATCH --partition=par48-x
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=64G
+#SBATCH --mem=54G
 #SBATCH --time=3-00:00:00
 #SBATCH --output=logs/sra2gvcf_%A_%a.out
 #SBATCH --error=logs/sra2gvcf_%A_%a.err

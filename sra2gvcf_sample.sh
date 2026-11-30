@@ -225,8 +225,10 @@ step_align() {
     else die "no trimmed FASTQ made with the current parameters"
     fi
     t1="$dir/${RUN}_trim_1.fastq.gz"; t2="$dir/${RUN}_trim_2.fastq.gz"
-    log "bwa-mem2 + samtools sort on $t1"
-    bwa-mem2 mem -t "$THREADS" -K 100000000 \
+    rm -f "$TMP/sort.$RUN".*          # leftovers of an interrupted sort
+    local at=${ALIGN_THREADS:-$THREADS}
+    log "bwa-mem2 ($at threads) + samtools sort on $t1"
+    bwa-mem2 mem -t "$at" -K 100000000 \
         -R "@RG\tID:$RUN\tSM:$SM\tPL:ILLUMINA\tLB:$RUN\tPU:$RUN" \
         "$REF" "$t1" "$t2" \
         | samtools sort -@ "$SORT_THREADS" -m "$SORT_MEM" -T "$TMP/sort.$RUN" -o "$OUT/$RUN.sorted.tmp.bam" -
