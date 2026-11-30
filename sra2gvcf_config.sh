@@ -39,7 +39,8 @@ CHECK_VERSIONS=${CHECK_VERSIONS:-1}  # 1 = stop if tool versions differ from ver
 
 # === Resources (16 CPUs / 54 GB Slurm job; PBS par16: 16 CPUs / 60 GB) ======
 THREADS=${SLURM_CPUS_PER_TASK:-${NCPUS:-16}}
-ALIGN_THREADS=${ALIGN_THREADS:-8}   # bwa-mem2 threads: ~3 GB RAM each plus the index (8 fit in 54 GB)
+ALIGN_THREADS=${ALIGN_THREADS:-$THREADS}  # bwa-mem2 threads
+ALIGN_BATCH=${ALIGN_BATCH:-10000000}      # bwa-mem2 -K (bp per batch): sets its memory; keep it fixed for all samples
 SORT_THREADS=4
 SORT_MEM=2G
 JAVA_MEM=${JAVA_MEM:-32}        # GB for MarkDuplicates and BQSR
