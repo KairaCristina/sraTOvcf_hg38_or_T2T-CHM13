@@ -21,7 +21,7 @@
 # Each step writes to a temporary name and renames it only after success, so an
 # existing final file is always complete. Kept at the end in $OUT_ROOT/<run>/:
 #   <run>_trim_1.fastq.gz, <run>_trim_2.fastq.gz   trimmed reads
-#   <run>_<genome>.g.vcf.gz (+ .tbi)                per-sample gVCF, e.g. SRR1578844_hs1.g.vcf.gz
+#   <run>_<genome>.g.vcf.gz (+ .tbi)                per-sample gVCF, e.g. SRRXXXXXXX_hs1.g.vcf.gz
 # Logs and small QC reports (fastp, duplicate metrics, flagstat) go to logs/.
 # Joint genotyping of all samples is done afterwards, in a separate step.
 set -euo pipefail

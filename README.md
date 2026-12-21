@@ -23,12 +23,12 @@ The scripts were written for the Unicamp HPC clusters **Coaraci** (Slurm) and **
 
 ## Outputs
 
-Results go to `$OUT_BASE/<data type>_<genome>/<run>/` (for example `sra2gvcf_out/wgs_hs1/SRR1578844/`), so runs with different settings never mix. Only these files are kept:
+Results go to `$OUT_BASE/<data type>_<genome>/<run>/` (for example `sra2gvcf_out/wgs_hs1/SRRXXXXXXX/`), so runs with different settings never mix. Only these files are kept:
 
 | File | Content |
 |---|---|
 | `<run>_trim_1.fastq.gz`, `<run>_trim_2.fastq.gz` | Trimmed reads (independent of the reference) |
-| `<run>_<genome>.g.vcf.gz` (+ `.tbi`) | Per-sample gVCF; the name says the reference build, e.g. `SRR1578844_hs1.g.vcf.gz` or `SRR1578844_hg38.g.vcf.gz` |
+| `<run>_<genome>.g.vcf.gz` (+ `.tbi`) | Per-sample gVCF; the name says the reference build, e.g. `SRRXXXXXXX_hs1.g.vcf.gz` or `SRRXXXXXXX_hg38.g.vcf.gz` |
 | `logs/` | `pipeline.log` (steps, versions, read-count check), fastp report, duplicate metrics, flagstat, HaplotypeCaller logs |
 
 Intermediate BAM files are deleted once the next step has finished. Joint genotyping of all samples is a separate step (see [Joint genotyping](#7-joint-genotyping)).
@@ -185,7 +185,7 @@ On a compute node (step 1), with the environment active:
 ```
 cd ~/sraTOvcf_hg38_or_T2T-CHM13
 bash check_env.sh
-DATA_TYPE=WXS GENOME=hs1 bash sra2gvcf_sample.sh SRR1578844 ~/wxs_from_sra/SRR1578844
+DATA_TYPE=WXS GENOME=hs1 bash sra2gvcf_sample.sh SRRXXXXXXX /path/to/sra_folder
 ```
 Follow the progress in `$OUT_BASE/<data type>_<genome>/<run>/logs/pipeline.log`.
 
@@ -217,9 +217,9 @@ All gVCFs must come from the same reference and the same environment. Combine th
 GENOME=hs1
 REF=$HOME/t2t/chm13v2.0_maskedY_rCRS.fa
 gatk --java-options "-Xmx48g" CombineGVCFs -R "$REF" \
-  -V SRR999581_${GENOME}.g.vcf.gz \
-  -V SRR999555_${GENOME}.g.vcf.gz \
-  -V SRR999568_${GENOME}.g.vcf.gz \
+  -V SRRXXXXXX1_${GENOME}.g.vcf.gz \
+  -V SRRXXXXXX2_${GENOME}.g.vcf.gz \
+  -V SRRXXXXXX3_${GENOME}.g.vcf.gz \
   -O cohort_${GENOME}.g.vcf.gz
 gatk --java-options "-Xmx48g" GenotypeGVCFs -R "$REF" \
   -V cohort_${GENOME}.g.vcf.gz \
@@ -235,7 +235,7 @@ The same steps and parameters as `sra2gvcf_sample.sh`, run by hand for one sampl
 
 Define the sample, threads and genome. Run this block again in every new shell:
 ```
-S=SRR999581
+S=SRRXXXXXXX
 THREADS="${SLURM_CPUS_PER_TASK:-16}"
 GENOME=hs1                                            # hs1 or hg38
 if [ "$GENOME" = hs1 ]; then
